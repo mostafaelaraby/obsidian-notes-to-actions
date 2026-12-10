@@ -15,7 +15,9 @@ export function dailyNotePath(folder: string, formattedName: string): string {
   if (
     !path ||
     path.startsWith('/') ||
-    /[\u0000-\u001f:*?"<>|]/.test(path) ||
+    /[:*?"<>|]/.test(path) ||
+    // Control characters (U+0000 to U+001F) are invalid in file names on every platform.
+    [...path].some((char) => char.charCodeAt(0) < 0x20) ||
     path.split('/').some((part) => part === '.' || part === '..' || !part)
   ) {
     throw new Error(

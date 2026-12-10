@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import moment from 'moment';
+import type { ImportBatch, ImportResult } from '../src/import-types';
 
 // Hoisted spies let the host doubles record user-visible work without launching Obsidian.
 const host = vi.hoisted(() => ({
   notices: [] as string[],
   commands: [] as Array<{ id: string; callback: () => void }>,
-  importTasks: vi.fn(),
+  statusText: '',
+  importTasks: vi.fn<(batch: ImportBatch, signal: AbortSignal) => Promise<ImportResult>>(),
   check: vi.fn(),
   close: vi.fn(),
   createApi: vi.fn(),
@@ -20,7 +22,14 @@ vi.mock('obsidian', async (importOriginal) => ({
     app: unknown;
     loadData = async () => null;
     saveData = host.save;
-    addStatusBarItem = () => ({ setText: () => {} });
+    addStatusBarItem = () => ({
+      setText: (text: string) => {
+        host.statusText = text;
+      },
+      setAttribute: () => {},
+    });
+    registerEvent = () => {};
+    registerInterval = (id: number) => id;
     addSettingTab = () => {};
     addRibbonIcon = () => {};
     addCommand = (command: { id: string; callback: () => void }) => host.commands.push(command);
@@ -64,7 +73,13 @@ vi.mock('../src/importer', () => ({
 }));
 
 import SuperProductivityPlugin from '../src/main';
-import { loadSettings, pathForToday } from '../src/settings';
+import {
+  loadSettings,
+  normalizeFolder,
+  pathForToday,
+  settingError,
+  SuperProductivitySettingsTab,
+} from '../src/settings';
 import { TFile, MarkdownView } from 'obsidian';
 
 beforeEach(() => {
@@ -72,6 +87,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   host.notices.length = 0;
   host.commands.length = 0;
+  host.statusText = '';
   host.importTasks.mockResolvedValue({ created: 1, skipped: 0, unmatchedTags: [] });
   host.check.mockResolvedValue(undefined);
 });
@@ -80,15 +96,31 @@ beforeEach(() => {
 async function setup(note = '- [ ] Task #work') {
   const plugin = new SuperProductivityPlugin({} as never, {} as never);
   const read = vi.fn(async () => note);
+  const cachedRead = vi.fn(async () => note);
   const path = `${moment().format('YYYY-MM-DD')}.md`;
-  const lookup = vi.fn(() => new TFile());
+  const lookup = vi.fn((path: string): TFile | null => Object.assign(new TFile(), { path }));
   const leaves: Array<{ view: unknown }> = [];
+  // Capture vault and editor event handlers so tests can fire them.
+  const vaultEvents = new Map<string, (file: { path: string }, oldPath?: string) => void>();
+  const workspaceEvents = new Map<string, (editor: unknown, info: unknown) => void>();
   plugin.app = {
-    vault: { getAbstractFileByPath: lookup, read, getName: () => 'Test vault' },
-    workspace: { getLeavesOfType: () => leaves },
+    vault: {
+      getAbstractFileByPath: lookup,
+      read,
+      cachedRead,
+      getName: () => 'Test vault',
+      on: (name: string, callback: (file: { path: string }, oldPath?: string) => void) =>
+        vaultEvents.set(name, callback),
+    },
+    workspace: {
+      getLeavesOfType: () => leaves,
+      onLayoutReady: (callback: () => void) => callback(),
+      on: (name: string, callback: (editor: unknown, info: unknown) => void) =>
+        workspaceEvents.set(name, callback),
+    },
   } as never;
   await plugin.onload();
-  return { plugin, read, lookup, leaves, path };
+  return { plugin, read, cachedRead, lookup, leaves, path, vaultEvents, workspaceEvents };
 }
 
 describe('Obsidian host wiring', () => {
@@ -129,11 +161,11 @@ describe('Obsidian host wiring', () => {
     leaves.push({ view });
     await plugin.syncToday();
     expect(read).not.toHaveBeenCalled();
-    expect(host.importTasks.mock.calls[0]?.[0].tasks[0].title).toBe('New editor text');
+    expect(host.importTasks.mock.calls[0]?.[0].tasks[0]?.title).toBe('New editor text');
   });
   it('reports a missing note without sending a request', async () => {
     const { plugin, lookup } = await setup();
-    lookup.mockReturnValue(null as never);
+    lookup.mockReturnValue(null);
     await plugin.syncToday();
     expect(host.notices.at(-1)).toContain('Daily note not found');
     expect(host.createApi).not.toHaveBeenCalled();
@@ -170,10 +202,10 @@ describe('Obsidian host wiring', () => {
   });
   it('cancels an active import on unload and suppresses its late notice', async () => {
     const { plugin } = await setup();
-    let finish!: (result: unknown) => void;
+    let finish!: (result: ImportResult) => void;
     host.importTasks.mockImplementation(
       () =>
-        new Promise((resolve) => {
+        new Promise<ImportResult>((resolve) => {
           finish = resolve;
         }),
     );
@@ -203,6 +235,104 @@ describe('Obsidian host wiring', () => {
   });
 });
 
+describe('status bar todo count', () => {
+  it('counts unchecked tasks with titles in today’s note next to the connection status', async () => {
+    await setup('- [ ] One #work\n- [x] Done\n- [ ] #only-a-tag\n* [ ] Star bullet\n- [ ] Two');
+    await expect.poll(() => host.statusText).toBe('SP: 2 todos · Access token needed');
+  });
+  it('uses the singular form and keeps the count when the connection status changes', async () => {
+    const { plugin } = await setup('- [ ] Only task');
+    await expect.poll(() => host.statusText).toBe('SP: 1 todo · Access token needed');
+    plugin.settings.apiToken = 'saved-test-token';
+    await plugin.testConnection();
+    expect(host.statusText).toBe('SP: 1 todo · Connection verified');
+  });
+  it('shows only the connection status when today’s note is missing', async () => {
+    const { plugin, lookup } = await setup();
+    lookup.mockReturnValue(null);
+    await plugin.refreshTodoCount();
+    expect(host.statusText).toBe('SP: Access token needed');
+    expect(plugin.todoCount).toBeUndefined();
+  });
+  it('prefers unsaved editor text over the file on disk', async () => {
+    const { plugin, cachedRead, leaves, path } = await setup('- [ ] Disk task');
+    const view = new MarkdownView({} as never);
+    view.file = { path } as never;
+    view.editor = { getValue: () => '- [ ] One\n- [ ] Two\n- [ ] Three' } as never;
+    leaves.push({ view });
+    cachedRead.mockClear();
+    await plugin.refreshTodoCount();
+    expect(cachedRead).not.toHaveBeenCalled();
+    expect(host.statusText).toBe('SP: 3 todos · Access token needed');
+  });
+  it('recounts when today’s note changes, and ignores other notes', async () => {
+    const { cachedRead, path, vaultEvents, workspaceEvents } = await setup('- [ ] One');
+    await expect.poll(() => host.statusText).toBe('SP: 1 todo · Access token needed');
+    cachedRead.mockResolvedValue('- [ ] One\n- [ ] Two');
+    vaultEvents.get('modify')?.({ path: 'Other note.md' });
+    await Promise.resolve();
+    expect(host.statusText).toBe('SP: 1 todo · Access token needed');
+    vaultEvents.get('modify')?.({ path });
+    await expect.poll(() => host.statusText).toBe('SP: 2 todos · Access token needed');
+    cachedRead.mockResolvedValue('- [x] One\n- [ ] Two');
+    workspaceEvents.get('editor-change')?.({}, { file: { path } });
+    await expect.poll(() => host.statusText).toBe('SP: 1 todo · Access token needed');
+    expect(vaultEvents.has('create')).toBe(true);
+    expect(vaultEvents.has('delete')).toBe(true);
+    expect(vaultEvents.has('rename')).toBe(true);
+  });
+  it('stops updating the status bar after unload', async () => {
+    const { plugin, cachedRead } = await setup('- [ ] One');
+    await expect.poll(() => host.statusText).toBe('SP: 1 todo · Access token needed');
+    cachedRead.mockResolvedValue('- [ ] One\n- [ ] Two');
+    plugin.onunload();
+    await plugin.refreshTodoCount();
+    expect(host.statusText).toBe('SP: 1 todo · Access token needed');
+  });
+});
+
+describe('settings tab', () => {
+  it('defines searchable note and connection settings without listing vault files', async () => {
+    const { plugin } = await setup();
+    const tab = new SuperProductivitySettingsTab(plugin.app, plugin);
+    // This tab uses groups of rows only; collect the rows in display order.
+    const rows = tab
+      .getSettingDefinitions()
+      .flatMap((item) => ('type' in item && item.type !== 'page' ? (item.items ?? []) : []));
+    const names = rows.map((row) => row.name);
+    expect(names).toEqual([
+      'Daily note folder',
+      'Daily note filename format',
+      'Today’s note',
+      'Connection status',
+      'Access token',
+      'Test connection',
+      'Import today',
+    ]);
+    const controls = rows.flatMap((row) => ('control' in row && row.control ? [row.control] : []));
+    expect(controls.map((control) => [control.type, control.key])).toEqual([
+      ['folder', 'dailyNoteFolder'],
+      ['text', 'dailyNoteFormat'],
+    ]);
+  });
+  it('saves normalized note settings and recounts today’s todos', async () => {
+    const { plugin, lookup } = await setup();
+    const tab = new SuperProductivitySettingsTab(plugin.app, plugin);
+    host.save.mockClear();
+    lookup.mockClear();
+    await tab.setControlValue('dailyNoteFolder', '/');
+    expect(plugin.settings.dailyNoteFolder).toBe('');
+    await tab.setControlValue('dailyNoteFolder', 'Daily/');
+    expect(tab.getControlValue('dailyNoteFolder')).toBe('Daily');
+    expect(host.save).toHaveBeenCalledTimes(2);
+    await expect
+      .poll(() => lookup.mock.calls.at(-1)?.[0])
+      .toBe(`Daily/${moment().format('YYYY-MM-DD')}.md`);
+    await tab.setControlValue('apiToken', 'not-a-control');
+    expect(plugin.settings.apiToken).toBe('');
+  });
+});
+
 describe('saved settings', () => {
   it('preserves vault identity and note settings without migrating old pairing credentials', () => {
     const first = loadSettings(null);
@@ -226,5 +356,15 @@ describe('saved settings', () => {
     expect(pathForToday(settings)).toBe(`Daily/${moment().format('YYYY/MM/[Day] YYYY-MM-DD')}.md`);
     settings.dailyNoteFormat = '';
     expect(() => pathForToday(settings)).toThrow('filename format');
+  });
+  it('normalizes the vault root and rejects folders or formats that cannot locate a note', () => {
+    expect(normalizeFolder(' / ')).toBe('');
+    expect(normalizeFolder('Daily//')).toBe('Daily');
+    const settings = loadSettings({ dailyNoteFolder: '/' });
+    expect(settings.dailyNoteFolder).toBe('');
+    expect(settingError(settings, 'dailyNoteFolder', 'Journal/Daily')).toBeUndefined();
+    expect(settingError(settings, 'dailyNoteFolder', '../Outside')).toContain('vault-relative');
+    expect(settingError(settings, 'dailyNoteFormat', '  ')).toContain('filename format');
+    expect(settingError(settings, 'dailyNoteFormat', '[a:b]')).toContain('invalid path characters');
   });
 });

@@ -12,7 +12,11 @@ jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
+      # Create the draft release and upload its assets.
       contents: write
+      # Sign and store build provenance attestations for the release assets.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,7 +29,16 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: npm run release:check -- --tag="$RELEASE_TAG"
       - run: npm run package
-      - name: Create draft with Obsidian installation assets
+      # Users can check a download with: gh attestation verify main.js --repo OWNER/REPO
+      - name: Attest release assets
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/main.js
+            dist/manifest.json
+            dist/styles.css
+      # Obsidian installs only these three files; other attachments are not supported.
+      - name: Create draft with Obsidian release assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -34,5 +47,4 @@ jobs:
           gh release create "$RELEASE_TAG"
           --verify-tag --draft --title "Notes to Actions $RELEASE_TAG"
           --notes-file "docs/releases/$RELEASE_TAG.md"
-          dist/main.js dist/manifest.json dist/styles.css dist/LICENSE
-          dist/obsidian-super-productivity.zip
+          dist/main.js dist/manifest.json dist/styles.css

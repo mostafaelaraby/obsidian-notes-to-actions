@@ -6,5 +6,5 @@ export default defineConfig({
     // The Obsidian npm package has declarations only; tests supply the required runtime API.
     alias: { obsidian: fileURLToPath(new URL('./tests/obsidian-stub.ts', import.meta.url)) },
   },
-  test: { include: ['tests/**/*.test.ts'] },
+  test: { include: ['tests/**/*.test.ts'], setupFiles: ['tests/setup.ts'] },
 });

@@ -77,8 +77,9 @@ Use small functions and clear types. Explain surprising behavior and compatibili
 | `npm run build`        | Type-check and rebuild the production `main.js`.                                                                  |
 | `npm run dev`          | Rebuild `main.js` whenever source changes. This does not type-check, copy files into a vault, or reload Obsidian. |
 | `npm test`             | Build and run the entire test suite once.                                                                         |
-| `npm run check`        | Run formatting, metadata, build, and test checks before submitting code changes.                                  |
-| `npm run package`      | Run all checks, then create and verify release files and the manual-install ZIP in `dist/`.                       |
+| `npm run lint`         | Run ESLint with the same rules as Obsidian's community plugin review.                                             |
+| `npm run check`        | Run formatting, lint, metadata, build, and test checks before submitting code changes.                            |
+| `npm run package`      | Run all checks, then create and verify the release files in `dist/`.                                              |
 
 For a quicker feedback loop while changing the parser:
 

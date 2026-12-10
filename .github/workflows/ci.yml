@@ -30,6 +30,4 @@ jobs:
             dist/main.js
             dist/manifest.json
             dist/styles.css
-            dist/LICENSE
-            dist/*.zip
           if-no-files-found: error

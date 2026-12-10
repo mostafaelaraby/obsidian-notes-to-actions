@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 
-const readJson = (name: string): Record<string, unknown> => JSON.parse(readFileSync(name, 'utf8'));
+const readJson = (name: string): Record<string, unknown> =>
+  JSON.parse(readFileSync(name, 'utf8')) as Record<string, unknown>;
 
 describe('production bundles and manifests', () => {
   it('keeps release versions and the desktop requirement consistent', () => {
@@ -22,7 +23,7 @@ describe('production bundles and manifests', () => {
       exports: module.exports,
       Buffer,
       process,
-      require: (id: string) =>
+      require: (id: string): unknown =>
         id === 'obsidian' ? { Plugin: class {}, PluginSettingTab: class {} } : nodeRequire(id),
     });
     expect(typeof module.exports.default).toBe('function');

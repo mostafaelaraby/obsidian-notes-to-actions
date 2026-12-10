@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const fixtures: string[] = [];
-const version = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
+const version = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
 
 afterEach(() => {
   // These paths come only from mkdtempSync below, never from metadata under test.
@@ -21,7 +21,7 @@ function check(changes: Record<string, unknown> = {}, tag = version) {
   for (const name of ['package.json', 'versions.json', 'README.md', 'LICENSE']) {
     copyFileSync(name, join(fixture, name));
   }
-  const manifest = JSON.parse(readFileSync('manifest.json', 'utf8'));
+  const manifest = JSON.parse(readFileSync('manifest.json', 'utf8')) as Record<string, unknown>;
   writeFileSync(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, ...changes }));
   return spawnSync(process.execPath, [resolve('scripts/check-release.mjs'), `--tag=${tag}`], {
     cwd: fixture,

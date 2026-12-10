@@ -70,7 +70,7 @@ describe('local REST transport over real HTTP', () => {
         return reply(res, await store.getTasks());
       }
       let text = '';
-      for await (const chunk of req) {
+      for await (const chunk of req as AsyncIterable<Buffer>) {
         text += chunk.toString();
       }
       const fields = JSON.parse(text) as TaskFields;

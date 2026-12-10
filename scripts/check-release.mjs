@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { unzipSync } from 'fflate';
 
 // Metadata checks run before every build. Tag and asset checks are opt-in release gates.
 const { values } = parseArgs({
@@ -64,26 +63,24 @@ if (values.tag !== undefined) {
 
 // Compare bytes, not only filenames: stale files must never reach a public release.
 if (values.assets) {
-  const zip = unzipSync(await readFile('dist/obsidian-super-productivity.zip'));
-  for (const name of ['main.js', 'manifest.json', 'styles.css', 'LICENSE']) {
+  // Obsidian installs exactly these files; it flags any other release attachment.
+  const assets = ['main.js', 'manifest.json', 'styles.css'];
+  for (const name of assets) {
     const source = await readFile(name);
     assert(source.length, `${name} cannot be empty.`);
-    assert.deepEqual(
-      await readFile(`dist/${name}`),
-      source,
-      `Individual release asset ${name} is stale.`,
-    );
+    assert.deepEqual(await readFile(`dist/${name}`), source, `Release asset ${name} is stale.`);
     assert.deepEqual(
       await readFile(`dist/${manifest.id}/${name}`),
       source,
       `Install folder ${name} is stale.`,
     );
-    assert(zip[`${manifest.id}/${name}`], `ZIP is missing ${name}.`);
-    assert.deepEqual(Buffer.from(zip[`${manifest.id}/${name}`]), source, `ZIP ${name} is stale.`);
   }
-  assert.equal(Object.keys(zip).length, 4, 'ZIP contains unexpected files.');
+  const extra = (await readdir('dist', { withFileTypes: true }))
+    .filter((entry) => entry.isFile() && !assets.includes(entry.name))
+    .map((entry) => entry.name);
+  assert.deepEqual(extra, [], `Unsupported files in dist/: ${extra.join(', ')}.`);
 }
 
 console.log(
-  `Release checks passed for ${manifest.name} ${manifest.version}${values.assets ? ', including individual assets and ZIP' : ''}.`,
+  `Release checks passed for ${manifest.name} ${manifest.version}${values.assets ? ', including release assets' : ''}.`,
 );

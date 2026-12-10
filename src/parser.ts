@@ -10,7 +10,7 @@ export interface NoteTask {
 function protectedText(text: string): string {
   // Equal-length spaces preserve offsets into the original text when extracting tags.
   return text.replace(
-    /(`+)[\s\S]*?\1|\[\[[^\]]*\]\]|!?\[[^\]]*\]\([^)]*\)|<(?!\!--)[^>]*>/g,
+    /(`+)[\s\S]*?\1|\[\[[^\]]*\]\]|!?\[[^\]]*\]\([^)]*\)|<(?!!--)[^>]*>/g,
     (match) => ' '.repeat(match.length),
   );
 }
@@ -119,4 +119,9 @@ export function parseNote(markdown: string): NoteTask[] {
     tasks.push({ ...parsed, line: index + 1, completed: match[1] !== ' ' });
   }
   return tasks;
+}
+
+/** Count the unchecked tasks the sync command would send, without building an import. */
+export function countOpenTasks(markdown: string): number {
+  return parseNote(markdown).filter((task) => !task.completed).length;
 }

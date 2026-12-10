@@ -27,6 +27,7 @@ The first three items become tasks in the Inbox project, scheduled for today. Ha
 
 - Choose your daily-note folder and filename format, including year/month subfolders.
 - Import on demand from the command palette, ribbon, or settings.
+- See how many unchecked tasks today's note has in the status bar.
 - Read unchecked `- [ ]` items, including nested lists and callouts.
 - Reuse existing tags without requiring tags for a successful import.
 - Skip previously imported tasks, including completed and archived tasks.
@@ -43,19 +44,26 @@ The local REST API is available in the Electron desktop app. The web and mobile 
 
 ## Step-by-step installation
 
-Install the Obsidian ZIP, enable Super Productivity's local API, then paste its token into the Obsidian plugin. The screenshots below show **Obsidian 1.7.7** and **Super Productivity 19.0.1** on Windows using a disposable demo vault and task profile. The same setup was used to verify a real desktop import.
+Install the plugin in Obsidian, enable Super Productivity's local API, then paste its token into the Obsidian plugin. The screenshots below show **Obsidian 1.7.7** and **Super Productivity 19.0.1** on Windows using a disposable demo vault and task profile. The same setup was used to verify a real desktop import.
 
-### 1. Get the Obsidian plugin
+### 1. Install the plugin in Obsidian
 
-Download **`obsidian-super-productivity.zip`** from this repository's **Releases** section when a release is available.
+1. Open **Obsidian → Settings → Community plugins**. Turn on community plugins if Restricted mode is enabled.
+2. Click **Browse**, search for **Notes to Actions**, and click **Install**.
+3. Click **Enable**. The plugin's settings entry then appears in the left sidebar.
 
-If no release is published, [build from source](#development). Run `npm ci`, then `npm run package`; the installable ZIP will be in `dist/`. GitHub's **Source code (zip)** download must be built first.
+![Obsidian Community plugins settings with Notes to Actions by Mostafa ELAraby enabled](docs/screenshots/01-enable-obsidian-plugin.png)
 
-### 2. Install and enable it in Obsidian
+_The switch beside the plugin should be on._
 
-1. Find your vault folder on disk. Right-click a note in Obsidian's file explorer and choose **Show in system explorer** (wording varies by OS).
-2. Open the vault's `.obsidian/plugins/` folder. Create `plugins` if needed. If your vault uses a custom configuration folder, use that instead of `.obsidian`.
-3. Extract the ZIP here, keeping its included `super-productivity` folder. Check that the files are directly inside it:
+### 2. Manual installation (optional)
+
+Use this only if you cannot install from the community catalog.
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest release in this repository's **Releases** section.
+2. Find your vault folder on disk. Right-click a note in Obsidian's file explorer and choose **Show in system explorer** (wording varies by OS).
+3. Open the vault's `.obsidian/plugins/` folder and create a `super-productivity` folder in it. If your vault uses a custom configuration folder, use that instead of `.obsidian`.
+4. Put the three files directly in that folder:
 
    ```text
    Your vault/
@@ -64,21 +72,12 @@ If no release is published, [build from source](#development). Run `npm ci`, the
            └── super-productivity/
                ├── main.js
                ├── manifest.json
-               ├── styles.css
-               └── LICENSE
+               └── styles.css
    ```
 
-4. Restart Obsidian and open the same vault.
-5. Open **Settings → Community plugins**. Turn on community plugins if Restricted mode is enabled.
-6. Enable **Notes to Actions** by **Mostafa ELAraby**.
+5. Restart Obsidian, open **Settings → Community plugins**, and enable **Notes to Actions** by **Mostafa ELAraby**.
 
-![Obsidian Community plugins settings with Notes to Actions by Mostafa ELAraby enabled](docs/screenshots/01-enable-obsidian-plugin.png)
-
-_The switch beside the plugin should be on. Its settings entry then appears in the left sidebar._
-
-If `.obsidian` is hidden, enable **View → Show → Hidden items** in Windows File Explorer, or press **Cmd + Shift + .** in macOS Finder. Avoid an extra nested folder when extracting the ZIP.
-
-This is a manual installation; the plugin is not yet listed in Obsidian's community catalog.
+If `.obsidian` is hidden, enable **View → Show → Hidden items** in Windows File Explorer, or press **Cmd + Shift + .** in macOS Finder. To build the files yourself, see [Development](#development).
 
 ### 3. Enable Super Productivity's API
 
@@ -96,9 +95,9 @@ There is nothing to install in Super Productivity.
 ### 4. Configure the Obsidian plugin
 
 1. Open **Obsidian → Settings → Notes to Actions**.
-2. Choose your **Daily note folder**, for example `Daily`. Create the folder first and reopen settings if it is missing from the dropdown. For notes in the vault root, select **Vault root**.
+2. Enter your **Daily note folder**, for example `Daily`. Obsidian suggests folders as you type. Leave it empty for notes in the vault root.
 3. Enter your **Daily note filename format**, for example `YYYY-MM-DD` without `.md`.
-4. Confirm the **Today:** preview matches the actual note path.
+4. Confirm the **Today:** preview matches the actual note path. Invalid folders and formats show an error and are not saved.
 5. Paste the copied token into **Access token**. Settings save automatically.
 6. Click **Test connection**. You should see **Connection verified**.
 
@@ -146,6 +145,10 @@ Add tasks to today's daily note, keep Super Productivity desktop open, and run t
 
 The plugin reads today's note even when another note is active. If today's note is open in the editor, it reads the current editor content. Missing notes produce an error and are never created automatically.
 
+### Status bar
+
+The **SP:** item at the bottom right of Obsidian shows the number of unchecked tasks in today's note, then the result of the last connection check or import. For example: `SP: 3 todos · Connection verified`. The count uses the same rules as the sync command and updates while you edit today's note. If today's note does not exist, only the status is shown. Counting reads today's note only and does not contact Super Productivity.
+
 ### Daily-note formats
 
 Match your folder and Moment date format. Obsidian Daily notes and Periodic Notes are optional; this plugin stores its own settings.
@@ -184,7 +187,7 @@ Requests go directly to `http://127.0.0.1:3876` with the access token in an auth
 
 The access token is saved unencrypted in this vault's `.obsidian/plugins/super-productivity/data.json`. Keep that file private and consider excluding it from vault sync or shared backups. If you regenerate the token in Super Productivity, paste the replacement into the plugin settings.
 
-The plugin reads Super Productivity's tasks (including completed and archived tasks) and tags for matching. It sends imported task titles, tag IDs, dates, source markers, and backlinks containing the vault name and note path. It does not send the rest of the daily note or add telemetry. Super Productivity may sync its tasks according to your own sync configuration.
+The plugin reads Super Productivity's tasks (including completed and archived tasks) and tags for matching. It sends imported task titles, tag IDs, dates, source markers, and backlinks containing the vault name and note path. It does not send the rest of the daily note or add telemetry. It reads only today's daily note and does not list or read other vault files. Super Productivity may sync its tasks according to your own sync configuration.
 
 This integration requires no payment or online account. The plugin makes no requests to remote services and does not read files outside the vault.
 
@@ -215,19 +218,17 @@ npm ci
 npm run package
 ```
 
-Packaging checks formatting, compiles TypeScript, builds the plugin, runs tests, and creates:
+Packaging checks formatting, runs ESLint with Obsidian's review rules, compiles TypeScript, builds the plugin, runs tests, and creates:
 
 ```text
 dist/
-├── main.js                          # Attach separately to the GitHub release
-├── manifest.json                    # Attach separately to the GitHub release
-├── styles.css                       # Attach separately to the GitHub release
-├── LICENSE
-├── obsidian-super-productivity.zip
-└── super-productivity/             # Ready to copy into an Obsidian vault
+├── main.js                # Release asset
+├── manifest.json          # Release asset
+├── styles.css             # Release asset
+└── super-productivity/    # Ready to copy into an Obsidian vault
 ```
 
-`npm run dev` watches the Obsidian entry point and writes `main.js` at the repository root. `npm run check` runs the checks without packaging, and `npm run format` applies formatting.
+`npm run dev` watches the Obsidian entry point and writes `main.js` at the repository root. `npm run check` runs the checks without packaging, `npm run lint` runs ESLint only, and `npm run format` applies formatting.
 
 | Location                             | Responsibility                                                            |
 | ------------------------------------ | ------------------------------------------------------------------------- |
@@ -240,7 +241,7 @@ dist/
 
 See [API notes](docs/api.md), [verification and desktop checks](docs/verification.md), and [contribution guidance](CONTRIBUTING.md). The automated HTTP tests use a local test server; they do not contact your running Super Productivity instance.
 
-For publishing, follow the [community submission checklist](docs/submission.md). Obsidian needs the individual release assets as well as the root manifest; a ZIP alone is insufficient. Pushing a version tag runs the release workflow and prepares a draft for review.
+For publishing, follow the [community submission checklist](docs/submission.md). Obsidian installs only `main.js`, `manifest.json`, and `styles.css` from a release, so those are the only release assets. Pushing a version tag runs the release workflow. It builds the assets, creates build provenance attestations for them, and prepares a draft release for review.
 
 ## Author and license
 

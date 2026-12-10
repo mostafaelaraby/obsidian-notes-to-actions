@@ -72,7 +72,7 @@ export class RestTaskApi implements TaskApi {
     if (!isRecord(data) || typeof data.id !== 'string' || !data.id) {
       this.invalidResponse();
     }
-    return data.id as string;
+    return data.id;
   }
 
   /** Verify that PATCH acknowledges the exact task the importer requested. */
@@ -106,13 +106,13 @@ export class RestTaskApi implements TaskApi {
     // Adapt Node's request/response events to the Promise-based TaskApi contract.
     return new Promise((resolve, reject) => {
       // A total deadline also bounds a server that keeps sending a partial response.
-      const timer = setTimeout(() => {
+      const timer = window.setTimeout(() => {
         req.destroy(
           new Error('Super Productivity request timed out. Keep the app open, then try again.'),
         );
       }, this.timeoutMs);
       const finish = (error?: Error, value?: unknown): void => {
-        clearTimeout(timer);
+        window.clearTimeout(timer);
         if (error) {
           reject(error);
         } else {

@@ -8,3 +8,7 @@ export const normalizePath = (path: string): string =>
     .replace(/^\/|\/$/g, '')
     .replace(/\u00a0/g, ' ')
     .normalize();
+
+// Host tests check which events trigger work, not timing, so the stub runs callbacks at once.
+export const debounce = <T extends unknown[]>(callback: (...args: T) => unknown) =>
+  Object.assign((...args: T) => void callback(...args), { cancel: () => {}, run: () => {} });
